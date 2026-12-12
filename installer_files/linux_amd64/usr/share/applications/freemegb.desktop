@@ -1,14 +1,12 @@
 [Desktop Entry]
-Version=0.0.9
+Version=1.0
 Name=FreeMe!GB
-GenericName=GameBoy Emulator
-Exec=/usr/bin/freemegb --gapplication-service
+GenericName=Game Boy Emulator
+Exec=/usr/bin/freemegb %f
 TryExec=freemegb
-Path=/usr/share/freemegb
 StartupNotify=true
 Terminal=false
 Icon=ioncloud64-freemegb
 Type=Application
-DBusActivatable=true
+DBusActivatable=false
 Categories=Game;
-X-GNOME-UsesNotifications=true

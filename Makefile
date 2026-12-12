@@ -1,72 +1,59 @@
-# TODO: Create Makefile to automate deployment
-#windres		:= x86_64-w64-mingw32-windres
-arch		:= $(shell go env GOARCH)
-os			:= $(shell go env GOOS)
-version		:= $(shell cat VERSION)
+arch := $(shell go env GOARCH)
+os := $(shell go env GOOS)
+version := $(shell cat VERSION)
+host_dir := bin/freemegb-$(version)_$(os)-$(arch)
 
-.PHONY: all
-# linux_i386 linux_amd64 additional gcc targets
-all: clean host #cross-tools linux_i386 linux_amd64 linux_arm windows_i386 windows_amd64
+.PHONY: all host test check linux_amd64 linux_i386 linux_arm windows_amd64 windows_i386 travisci host_deb clean
 
-windows_amd64:
-	@echo "PATH: ${PATH}"
-	@export PATH='/mingw64/bin:${PATH}'
-	@echo "GCC: $(shell which gcc)"
-	@echo "G++: $(shell which g++)"
-	@echo "PKG-CONFIG: $(shell which pkg-config)"
-	windres --input=freemegb_windows.rc --output=freemegb_windows.syso
-# ifeq ($(arch),arm\)
-	PKG_CONFIG_PATH=/mingw64/lib/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig:/lib/pkgconfig GOOS=windows GOARCH=amd64 CGO_ENABLED=1 go build -v -o bin/windows_amd64/freemegb.exe
-# endif
-	cp -rf ui bin
-windows_i386:
-	@echo "PATH: ${PATH}"
-	PATH='/mingw32/bin:${PATH}'
-	@echo "GCC: $(shell which gcc)"
-	@echo "G++: $(shell which g++)"
-	@echo "PKG-CONFIG: $(shell which pkg-config)"
-	windres --input=freemegb_windows.rc --output=freemegb_windows.syso
-#ifeq ($(arch),arm)
-	GOOS=windows GOARCH=386 CGO_ENABLED=1 go build -v -o bin/windows_386/freemegb.exe -ldflags "-H windowsgui"
-#endif
-	cp -rf ui bin
-linux_arm:
-	GOOS=linux GOARCH=arm PKG_CONFIG_PATH=/usr/arm-linux-gnueabi/lib/pkgconfig CGO_ENABLED=1 CC=arm-linux-gnueabi-gcc-8 go build -v -o bin/linux_arm/freemegb 
-	cp -rf ui bin/linux_arm
-linux_i386:
-	GOOS=linux GOARCH=386 go build -v -o bin/linux_i386/freemegb
-	cp -rf ui bin/linux_i386
-linux_amd64:
-	GOOS=linux GOARCH=amd64 go build -v -o bin/linux_amd64/freemegb
-	cp -rf ui bin/linux_amd64
-travisci:
-	mkdir -p bin/linux_amd64
-	go build -v -tags gtk_$(GTK_VERSION) -o bin/linux_amd64/freemegb
-	cp -rf ui bin/linux_amd64
+all: host
+
 host:
+	mkdir -p $(host_dir)
 ifeq ($(os),windows)
 	windres --input=freemegb_windows.rc --output=freemegb_windows.syso
-	GOOS=$(os) GOARCH=$(arch) CGO_ENABLED=1 go build -v -o bin/freemegb-$(version)_$(os)-$(arch)/freemegb.exe -ldflags "-H windowsgui"
+	go build -ldflags "-H windowsgui" -o $(host_dir)/freemegb.exe .
+else
+	go build -o $(host_dir)/freemegb .
 endif
+	cp LICENSE README.md $(host_dir)/
+
+test:
+	go test ./core
+
+check:
+	go test -race ./...
+	go vet ./...
+	go build ./...
+
+# Target GTK development libraries and a C cross-compiler must already be installed.
+linux_amd64 linux_i386 linux_arm:
+	mkdir -p bin/$@
+	GOOS=linux GOARCH=$(if $(filter linux_i386,$@),386,$(if $(filter linux_arm,$@),arm,amd64)) CGO_ENABLED=1 go build -o bin/$@/freemegb .
+
+windows_amd64 windows_i386:
+	windres --input=freemegb_windows.rc --output=freemegb_windows.syso
+	mkdir -p bin/$@
+	GOOS=windows GOARCH=$(if $(filter windows_i386,$@),386,amd64) CGO_ENABLED=1 go build -ldflags "-H windowsgui" -o bin/$@/freemegb.exe .
+
+travisci: host
+
+host_deb: host
 ifeq ($(os),linux)
-	GOOS=$(os) GOARCH=$(arch) go build -v -o bin/freemegb-$(version)_$(os)-$(arch)/freemegb
-endif
-	cp -rf ui bin/freemegb-$(version)_$(os)-$(arch)
-	cp -rf shaders bin/freemegb-$(version)_$(os)-$(arch)
-host_deb:
 	mkdir -p build/freemegb-$(version)_$(arch)
-	cp -rf installer_files/$(os)_$(arch)/* build/freemegb-$(version)_$(arch)
-	mkdir -p build/freemegb-$(version)_$(arch)/usr/bin/
-	cp bin/freemegb-$(version)_$(arch)/freemegb build/freemegb-$(version)_$(arch)/usr/bin/
-	mkdir -p build/freemegb-$(version)_$(arch)/usr/share/freemegb
-	cp -rf ui build/freemegb-$(version)_$(arch)/usr/share/freemegb
-	cp -rf shaders build/freemegb-$(version)_$(arch)/usr/share/freemegb
-	sudo chown -R root:root build/freemegb-$(version)_$(arch)/
-	mkdir dist
-	dpkg -b build/freemegb-$(version)_$(arch)
-	mv build/freemegb-$(version)_$(arch).deb dist
+	cp -r installer_files/linux_$(arch)/. build/freemegb-$(version)_$(arch)/
+	mkdir -p build/freemegb-$(version)_$(arch)/usr/bin
+	cp $(host_dir)/freemegb build/freemegb-$(version)_$(arch)/usr/bin/
+	install -Dm644 LICENSE build/freemegb-$(version)_$(arch)/usr/share/doc/freemegb/copyright
+	install -Dm644 README.md build/freemegb-$(version)_$(arch)/usr/share/doc/freemegb/README.md
+	for size in 16 24 32 48 64 128 256; do \
+		install -Dm644 ui/freemegb$$size.png build/freemegb-$(version)_$(arch)/usr/share/icons/hicolor/$${size}x$${size}/apps/ioncloud64-freemegb.png; \
+	done
+	mkdir -p dist
+	dpkg-deb --root-owner-group --build build/freemegb-$(version)_$(arch) dist/
+else
+	$(error Debian packaging requires Linux)
+endif
+
 clean:
-	rm -rf bin
-	rm -rf build
-	rm -rf dist
-	rm -f *.syso
+	rm -rf bin build dist
+	rm -f freemegb_windows.syso

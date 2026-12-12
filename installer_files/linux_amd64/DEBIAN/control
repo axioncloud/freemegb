@@ -2,10 +2,7 @@ Package: freemegb-0.0.9-alpha
 Version: 0.0.9
 Architecture: amd64
 Maintainer: ioncloud64 <admin@ioncloud64.com>
-Depends:
-Installed-Size: 16.38
-Homepage: https://freemegb.ioncloud64.com
-Description: A GameBoy Emulator.
- A GameBoy simulator that has seen multiple program language iterations.
- Currently, the latest iteration is in Go. Previous iterations include,
- C++ (Qt, then GTK) and Node.js (Electron.js)
+Depends: libgtk-3-0t64 | libgtk-3-0, libglib2.0-0t64 | libglib2.0-0, libcairo2
+Homepage: https://github.com/axioncloud/freemegb
+Description: A Game Boy emulator.
+ A monochrome Game Boy emulator with a GTK player and debugger, written in Go.
