@@ -1,6 +1,6 @@
 arch := $(shell go env GOARCH)
 os := $(shell go env GOOS)
-version := $(shell cat VERSION)
+version ?= $(shell cat VERSION)
 host_dir := bin/freemegb-$(version)_$(os)-$(arch)
 
 .PHONY: all host test check linux_amd64 linux_i386 linux_arm windows_amd64 windows_i386 travisci host_deb clean
@@ -41,6 +41,7 @@ host_deb: host
 ifeq ($(os),linux)
 	mkdir -p build/freemegb-$(version)_$(arch)
 	cp -r installer_files/linux_$(arch)/. build/freemegb-$(version)_$(arch)/
+	sed -i 's/^Version: .*/Version: $(version)/' build/freemegb-$(version)_$(arch)/DEBIAN/control
 	mkdir -p build/freemegb-$(version)_$(arch)/usr/bin
 	cp $(host_dir)/freemegb build/freemegb-$(version)_$(arch)/usr/bin/
 	install -Dm644 LICENSE build/freemegb-$(version)_$(arch)/usr/share/doc/freemegb/copyright

@@ -1,6 +1,96 @@
 package core
 
-import "testing"
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestCartridgeHeaderLimits(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		kind  byte
+		banks int
+		ram   byte
+		want  string
+	}{
+		{"unbanked ROM", 0, 4, 0, "32 KiB ROM"},
+		{"MBC1 ROM", 3, 256, 0, "2 MiB ROM"},
+		{"MBC2 ROM", 6, 32, 0, "256 KiB ROM"},
+		{"MBC3 ROM", 0x13, 256, 0, "2 MiB ROM"},
+		{"RAM size code", 3, 2, 0xff, "RAM size code"},
+		{"unbanked RAM", 9, 2, 3, "8 KiB RAM"},
+		{"MBC1 RAM", 3, 2, 4, "32 KiB RAM"},
+		{"MBC3 RAM", 0x13, 2, 4, "32 KiB RAM"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			data := testROM(tt.kind, tt.banks)
+			data[0x149] = tt.ram
+			fixHeader(data)
+			if _, err := LoadCartridge(data); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got %v, want %q rejection", err, tt.want)
+			}
+		})
+	}
+	for code, banks := range map[byte]int{0x52: 72, 0x53: 80, 0x54: 96} {
+		data := make([]byte, banks*0x4000)
+		data[0x147], data[0x148] = 0x19, code
+		fixHeader(data)
+		if _, err := LoadCartridge(data); err != nil {
+			t.Fatalf("valid unusual ROM size %02x: %v", code, err)
+		}
+	}
+}
+
+func TestBatteryRestoreAndRAMBankIsolation(t *testing.T) {
+	for _, kind := range []byte{3, 0x13, 0x1b} {
+		data := testROM(kind, 4)
+		data[0x149] = 3
+		fixHeader(data)
+		c, err := LoadCartridge(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		save := bytes.Repeat([]byte{0x42}, len(c.RAM))
+		if err := c.RestoreRAM(save); err != nil {
+			t.Fatal(err)
+		}
+		save[0] = 0
+		if c.RAM[0] != 0x42 {
+			t.Fatal("save buffer aliases RAM")
+		}
+		before := append([]byte(nil), c.RAM...)
+		if err := c.RestoreRAM([]byte{1}); err == nil || !bytes.Equal(c.RAM, before) {
+			t.Fatal("failed restoration must leave RAM unchanged")
+		}
+		m := New(c)
+		m.Write(0, 0x0a)
+		if kind == 3 {
+			m.Write(0x6000, 1)
+		}
+		for bank := byte(0); bank < 4; bank++ {
+			m.Write(0x4000, bank)
+			m.Write(0xa123, bank+0x50)
+		}
+		for bank := byte(0); bank < 4; bank++ {
+			m.Write(0x4000, bank)
+			if got := m.Read(0xa123); got != bank+0x50 {
+				t.Fatalf("mapper %02x RAM bank %d: %02x", kind, bank, got)
+			}
+		}
+		if kind == 0x13 {
+			m.Write(0x4000, 8)
+			m.Write(0xa123, 0)
+			if m.Read(0xa123) != 0xff {
+				t.Fatal("unsupported RTC register must not expose RAM")
+			}
+			m.Write(0x4000, 0)
+			if m.Read(0xa123) != 0x50 {
+				t.Fatal("RTC selection corrupted RAM")
+			}
+		}
+	}
+}
 
 func TestCartridgeValidation(t *testing.T) {
 	valid := testROM(0, 2)

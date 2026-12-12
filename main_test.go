@@ -4,11 +4,67 @@ import (
 	"bytes"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/axioncloud/freemegb/core"
 )
+
+func TestPackagedDiagnostic(t *testing.T) {
+	if os.Getenv("FREEMEGB_PACKAGE_TEST") != "1" {
+		t.Skip("set FREEMEGB_PACKAGE_TEST=1 after scripts/package.sh")
+	}
+	stage := filepath.Join("build", "smoke", "freemegb-"+runtime.GOOS+"-"+runtime.GOARCH)
+	binary := filepath.Join(stage, "freemegb")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	} else if runtime.GOOS == "darwin" {
+		binary = filepath.Join(stage, "FreeMeGB.app", "Contents", "MacOS", "FreeMeGB")
+	}
+	binary, err := filepath.Abs(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	rom, screen := filepath.Join(dir, "demo.gb"), filepath.Join(dir, "frame.png")
+	if err := os.WriteFile(rom, diagnosticROM(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(binary, "-headless", "-rom", rom, "-cycles", "140448", "-screenshot", screen)
+	cmd.Dir = dir
+	cmd.Env = os.Environ()
+	if runtime.GOOS == "windows" {
+		// Do not accidentally resolve GTK DLLs from the build toolchain.
+		for i, value := range cmd.Env {
+			if strings.HasPrefix(strings.ToUpper(value), "PATH=") {
+				root := os.Getenv("SystemRoot")
+				cmd.Env[i] = "PATH=" + filepath.Join(root, "System32") + ";" + root
+			}
+		}
+	}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("packaged executable: %v\n%s", err, output)
+	}
+	f, err := os.Open(screen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x, shade := range []int{0, 1, 2, 3} {
+		r, g, b, a := img.At(x, 0).RGBA()
+		wr, wg, wb, wa := palettes[0][shade].RGBA()
+		if r != wr || g != wg || b != wb || a != wa {
+			t.Fatalf("packaged framebuffer pixel %d is incorrect", x)
+		}
+	}
+}
 
 // diagnosticROM is original test code: paint a repeating four-shade tile and loop.
 func diagnosticROM() []byte {

@@ -50,6 +50,48 @@ Go, GCC, pkg-config and GTK 3 installed; `make windows_amd64` builds the executa
 GTK runtime DLLs must be distributed separately. Cross-compiling GTK requires
 the target's C toolchain and GTK libraries; setting `GOOS` alone is insufficient.
 
+On macOS (Intel or Apple Silicon), install [Homebrew](https://brew.sh), then:
+
+```sh
+brew install go gtk+3 pkg-config
+go build -o bin/freemegb .
+```
+
+### CI, downloadable builds and releases
+
+GitHub Actions builds **Linux x86-64**, **Windows x86-64**, and **macOS Intel and
+Apple Silicon** natively on every push and pull request. Each job runs race-enabled
+tests, `go vet`, packages the application, extracts the archive, and launches the
+packaged executable against an original generated ROM. The smoke test checks the
+rendered PNG pixels, not just whether the process exits.
+
+Download the `freemegb-*` artifacts from an Actions run:
+
+| Platform | Artifact | Installation / runtime requirements |
+| --- | --- | --- |
+| Linux | `.deb` and `.tar.gz` | Debian/Ubuntu: `sudo apt install ./freemegb_*.deb`. The archive needs GTK 3 installed by your distribution. |
+| Windows | `.zip` | Extract the entire folder and run `freemegb.exe`. GTK DLLs, modules, data, and dependency license notices are included. |
+| macOS | `.tar.gz` with `FreeMeGB.app` | Run `brew install gtk+3`, then open the app. Download the build matching your CPU. |
+
+These are **unsigned builds**. macOS bundles depend on Homebrew GTK at its normal
+native prefix (`/opt/homebrew` on Apple Silicon, `/usr/local` on Intel); they are
+not standalone or notarized. Windows builds are not Authenticode-signed.
+Signing/notarization and standalone macOS GTK bundling remain release-hardening
+work. Do not remove individual DLLs from the Windows folder.
+
+To publish a release after merging and reviewing the changes, a maintainer pushes
+a tag such as `v0.0.10` or `v0.0.10-rc.1`. **Only after all four platform jobs pass**
+does the pipeline create a GitHub Release with all packages, generated release
+notes, and `SHA256SUMS`. Hyphenated tags create prereleases. Tagging is the explicit
+deployment approval; PRs and ordinary pushes never publish releases.
+The Debian package version follows the tag. A manual workflow run builds artifacts
+without publishing. Publishing requires Actions to be enabled and permission for
+the release job's `GITHUB_TOKEN` to write repository contents.
+
+The CodeQL workflow also uses the current supported action generation and an
+explicit GTK-aware build. Hosted Actions may require repository-owner approval
+before a newly introduced workflow can run.
+
 Open a ROM with **Open ROM** or **Ctrl+O**. CGB-enhanced cartridges (`$80` header)
 run in monochrome compatibility mode; CGB-only (`$C0`) cartridges and unsupported
 controllers are rejected with an explanation. A malformed or unreadable battery
@@ -80,6 +122,17 @@ go test -race ./core
 make check
 ```
 
+For the complete Linux CI sequence, including packaging, coverage gates, and
+the archive smoke test:
+
+```sh
+sudo apt-get install xvfb
+bash scripts/ci-build.sh
+```
+
+The same script runs on macOS with the build dependencies above, or on Windows
+inside MSYS2 UCRT64 with the packages listed in `.github/workflows/go.yml`.
+
 The CLI prints the cycle/frame counts, PC and captured internal-clock serial
 output. The optional PNG is exactly 160×144. The cycle budget is a minimum:
 execution finishes at the next instruction boundary. The `core` tests need no
@@ -89,6 +142,18 @@ Tests include every opcode's legal/illegal classification and base/CB timings,
 exhaustive arithmetic and CB value/flag vectors, BCD correction, memory-bus code
 execution, interrupts/HALT, banking, timer overflow, DMA, joypad, PPU composition,
 headless PNG output and battery-save replacement.
+
+CI enforces **95% core statement coverage on every platform** and **80% overall
+coverage on Linux**, where GTK integration runs under Xvfb. It uploads raw profiles
+and an HTML report for each platform. Other platforms run the non-interactive
+tests; their UI coverage is intentionally lower and is not represented as full
+native GUI automation. Generated ROMs mean CI needs no copyrighted game assets.
+Coverage is a regression floor, not proof of hardware accuracy or game compatibility.
+
+The GTK integration test loads a ROM through the asynchronous frontend, exercises
+stepping and breakpoint stop/resume, checks live registers and the bounded activity
+log, and verifies failed loads preserve the active machine. Cartridge tests cover
+controller size limits, save validation/restoration, and RAM-bank isolation.
 
 ## Issue follow-through and extension path
 

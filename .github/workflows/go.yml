@@ -1,22 +1,114 @@
-name: Go
+name: Build, test and release
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: builds-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  build:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux
+            arch: amd64
+          - runner: windows-2022
+            platform: windows
+            arch: amd64
+          - runner: macos-15-intel
+            platform: darwin
+            arch: amd64
+          - runner: macos-14
+            platform: darwin
+            arch: arm64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
+        if: runner.os != 'Windows'
         with:
           go-version-file: go.mod
           cache: true
-      - name: Install GTK development libraries
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev
-      - name: Test and build
-        run: make check
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev xvfb
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install gtk+3 pkg-config
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-go
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-binutils
+            make
+            zip
+            unzip
+      - name: Test, package and smoke-test (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: bash scripts/ci-build.sh
+      - name: Test, package and smoke-test (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          CGO_ENABLED: "1"
+        run: bash scripts/ci-build.sh
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: freemegb-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            coverage*.out
+            coverage.html
+          if-no-files-found: warn
+
+  release:
+    name: Publish tagged release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: freemegb-*
+          path: dist
+          merge-multiple: true
+      - name: Generate checksums and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          args=(--verify-tag --generate-notes --title "FreeMe!GB $TAG")
+          if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" "${args[@]}" ./*
