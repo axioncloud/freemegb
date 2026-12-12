@@ -1,3 +1,7 @@
 *.go -text diff=golang
 *.glade -text diff=XML
 *.manifest -text diff=XML
+*.sh text eol=lf
+*.yml text eol=lf
+Makefile text eol=lf
+VERSION text eol=lf

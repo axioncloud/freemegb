@@ -2,6 +2,8 @@ pkg/
 bin/
 build/
 dist/
+coverage*.out
+coverage.html
 
 *.ini
 *.exe

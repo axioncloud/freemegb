@@ -1,19 +1,40 @@
-.consoleView
-{
-    font-family: "Calibri";
-    font-size: 10pt;
+window {
+    background: #141d28;
+    color: #e5edf5;
+    font-family: sans-serif;
 }
-
-.consoleView text {
-    background-color: black;
-    color: aliceblue;
+headerbar {
+    background: #1c2938;
+    border-bottom: 1px solid #334356;
+    color: #e5edf5;
 }
-
-progressbar > trough {
-    min-height: 20px;
+button, combobox button {
+    background: #26374a;
+    color: #e5edf5;
+    border: 1px solid #415369;
+    border-radius: 6px;
+    padding: 8px 14px;
+    box-shadow: none;
+    text-shadow: none;
 }
-
-progressbar > trough > progress {
-    background-color: green;
-    min-height: 20px;
+button:hover { background: #344b62; }
+button:disabled { color: #78889a; background: #202c3a; }
+button.suggested-action { background: #90b86e; color: #13251b; border-color: #90b86e; }
+button.suggested-action:hover { background: #b0d68d; }
+button:checked { background: #466249; }
+.eyebrow { color: #9fbf85; font-size: 11px; font-weight: bold; letter-spacing: 2px; }
+.hint { color: #a6b5c6; font-size: 12px; }
+.registers { font-family: monospace; font-size: 13px; color: #d3e8bf; }
+.status { color: #b4c3d3; font-size: 12px; }
+textview, textview text, .code text, .console text {
+    background: #0e1620;
+    color: #c7d5e3;
+    font-family: monospace;
+    font-size: 12px;
 }
+textview { padding: 12px; }
+entry { background: #0e1620; color: #e5edf5; border: 1px solid #415369; border-radius: 6px; }
+entry:focus { border-color: #90b86e; }
+scrolledwindow { border: 1px solid #2b3c4f; border-radius: 6px; }
+scrollbar trough { background: #141d28; }
+scrollbar slider { background: #415369; border-radius: 4px; }
